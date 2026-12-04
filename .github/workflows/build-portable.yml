@@ -169,5 +169,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: portable-x64
-          path: ccgui-portable-*-x64.zip
+          path: release-artifacts/ccgui-portable-*-x64.zip
           if-no-files-found: error
