@@ -1,0 +1,178 @@
+name: Build portable artifact
+
+on:
+  # A full Windows Tauri build costs 20–40 min of runner time — only run
+  # manually via workflow_dispatch when a portable package is needed.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.29.3
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Compile the main application unbundled. `--no-bundle` skips NSIS and
+      # the updater; the portable package carries only the raw exe plus its
+      # resources, and WebView2 is assumed to be present on the host.
+      - name: Build main application
+        env:
+          NODE_OPTIONS: "--max-old-space-size=8192"
+        run: pnpm exec tauri build --no-bundle
+
+      # The launcher is a standalone lightweight crate (dirs/dunce/serde_json/
+      # uuid only) — it never links tauri or openssl, so it compiles in
+      # seconds and produces a tiny exe.
+      - name: Build launcher
+        run: cargo build --release --manifest-path launcher/Cargo.toml
+
+      # Authenticode. Same provider selection as release.yml (Azure Trusted
+      # Signing or a certificate — see scripts/windows-sign.ps1). With no
+      # provider configured the package still builds, unsigned, and the run
+      # warns.
+      - name: Configure Windows code signing
+        id: winsign
+        shell: pwsh
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          WINDOWS_CERTIFICATE_PFX_B64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_B64 }}
+          WINDOWS_CERTIFICATE_THUMBPRINT: ${{ vars.WINDOWS_CERTIFICATE_THUMBPRINT || secrets.WINDOWS_CERTIFICATE_THUMBPRINT }}
+        run: |
+          $mode = 'none'
+          if ($env:WINDOWS_CERTIFICATE_THUMBPRINT) { $mode = 'thumbprint' }
+          if ($env:WINDOWS_CERTIFICATE_PFX_B64) { $mode = 'pfx' }
+          if ($env:AZURE_SIGNING_ENDPOINT) { $mode = 'azure' }
+          "mode=$mode" >> $env:GITHUB_OUTPUT
+          if ($mode -eq 'none') {
+            Write-Output "::warning::Portable package is UNSIGNED: no Authenticode provider configured (see scripts/windows-sign.ps1)"
+            exit 0
+          }
+          if ($mode -eq 'pfx') {
+            $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX_B64))
+            "WINDOWS_CERTIFICATE_PFX=$pfx" >> $env:GITHUB_ENV
+          }
+          if ($mode -eq 'azure') {
+            cargo install trusted-signing-cli --locked
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      # Assemble the portable layout: root launcher (renamed ccgui-next.exe)
+      # + `portable` flag, with the real application and its resources under
+      # Program/. The launcher resolves its own directory via current_exe, so
+      # the package is location-independent.
+      - name: Assemble portable package
+        id: package
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $staging = "release-artifacts/portable"
+          $release = "src-tauri/target/release"
+          $launcherRelease = "launcher/target/release"
+
+          if (-not (Test-Path "$release/ccgui-next.exe")) {
+            Write-Output "::error::main exe not found at $release/ccgui-next.exe"
+            exit 1
+          }
+          if (-not (Test-Path "$release/ccgui-computer-use.exe")) {
+            Write-Output "::error::helper exe not found at $release/ccgui-computer-use.exe"
+            exit 1
+          }
+          if (-not (Test-Path "$launcherRelease/ccgui-launcher.exe")) {
+            Write-Output "::error::launcher exe not found at $launcherRelease/ccgui-launcher.exe"
+            exit 1
+          }
+
+          New-Item -ItemType Directory -Path "$staging/Program" -Force | Out-Null
+
+          # Program/ holds the real application and its helper.
+          Copy-Item "$release/ccgui-next.exe"      "$staging/Program/ccgui-next.exe"
+          Copy-Item "$release/ccgui-computer-use.exe" "$staging/Program/ccgui-computer-use.exe"
+
+          # Resources the app resolves at runtime (agent_catalog.rs loads
+          # agent-catalogs/ and skills/ from the resource dir).
+          Copy-Item -Recurse -Force "src-tauri/resources/agent-catalogs" "$staging/Program/agent-catalogs"
+          Copy-Item -Recurse -Force "src-tauri/resources/skills"        "$staging/Program/skills"
+
+          # Root launcher, renamed to the user-facing entry point.
+          Copy-Item "$launcherRelease/ccgui-launcher.exe" "$staging/ccgui-next.exe"
+
+          # Portable-mode flag file; its presence activates portable mode.
+          New-Item -ItemType File -Path "$staging/portable" -Force | Out-Null
+
+          Write-Output "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Sign portable package executables
+        if: steps.winsign.outputs.mode != 'none'
+        shell: pwsh
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE || secrets.AZURE_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_CERTIFICATE_THUMBPRINT: ${{ vars.WINDOWS_CERTIFICATE_THUMBPRINT || secrets.WINDOWS_CERTIFICATE_THUMBPRINT }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL || secrets.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          $script = Join-Path $env:GITHUB_WORKSPACE 'scripts/windows-sign.ps1'
+          $exes = @(
+            'release-artifacts/portable/ccgui-next.exe',
+            'release-artifacts/portable/Program/ccgui-next.exe',
+            'release-artifacts/portable/Program/ccgui-computer-use.exe'
+          )
+          foreach ($exe in $exes) {
+            if (-not (Test-Path -LiteralPath $exe)) {
+              Write-Output "::error::expected portable exe missing: $exe"
+              exit 1
+            }
+            pwsh -NoProfile -NonInteractive -File $script -File $exe
+          }
+
+      - name: Verify Authenticode signatures
+        if: steps.winsign.outputs.mode != 'none'
+        shell: pwsh
+        run: |
+          $exes = @(
+            'release-artifacts/portable/ccgui-next.exe',
+            'release-artifacts/portable/Program/ccgui-next.exe',
+            'release-artifacts/portable/Program/ccgui-computer-use.exe'
+          )
+          $unsigned = @($exes | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_).Status -ne 'Valid' })
+          foreach ($file in $unsigned) { Write-Output "::error::not validly signed: $file" }
+          if ($unsigned.Count -gt 0) { exit 1 }
+          $exes | ForEach-Object { Write-Output "signed: $_" }
+
+      - name: Zip portable package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          $staging = "release-artifacts/portable"
+          $zip = "release-artifacts/ccgui-portable-${VERSION}-x64.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path "$staging/*" -DestinationPath $zip -CompressionLevel Optimal
+          Write-Output "zip=$zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-x64
+          path: ccgui-portable-*-x64.zip
+          if-no-files-found: error
