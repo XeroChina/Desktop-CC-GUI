@@ -78,10 +78,8 @@ jobs:
       # Program/. The launcher resolves its own directory via current_exe, so
       # the package is location-independent.
       - name: Assemble portable package
-        id: package
         shell: pwsh
         run: |
-          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $staging = "release-artifacts/portable"
           $release = "src-tauri/target/release"
           $launcherRelease = "launcher/target/release"
@@ -115,8 +113,6 @@ jobs:
 
           # Portable-mode flag file; its presence activates portable mode.
           New-Item -ItemType File -Path "$staging/portable" -Force | Out-Null
-
-          Write-Output "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Sign portable package executables
         if: steps.winsign.outputs.mode != 'none'
@@ -162,11 +158,10 @@ jobs:
 
       - name: Zip portable package
         shell: pwsh
-        env:
-          VERSION: ${{ steps.package.outputs.version }}
         run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $staging = "release-artifacts/portable"
-          $zip = "release-artifacts/ccgui-portable-${VERSION}-x64.zip"
+          $zip = "release-artifacts/ccgui-portable-${version}-x64.zip"
           if (Test-Path $zip) { Remove-Item $zip -Force }
           Compress-Archive -Path "$staging/*" -DestinationPath $zip -CompressionLevel Optimal
           Write-Output "zip=$zip"
