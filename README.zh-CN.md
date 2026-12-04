@@ -139,6 +139,35 @@ MiniMax Code（命令 `mcode`）走它的原生 ACP 传输（`mcode acp`）：�
 3. 在输入框引擎选择器中选中 **DeepSeek Harness**。对话走 DSH 的 headless profile；模型与凭证仍归 DSH 管理。
 4. 支持图片附件（粘贴、选择或拖入）。对于在 DSH 中添加的自定义供应商（`llm-pi-ai` 路由），ccgui 会在发送前自动为该路由声明图片输入能力——无需手动修改 DSH 设置；官方适配器会自行上报能力。
 
+### 便携版
+
+便携版是一个免安装的独立压缩包，程序与用户数据分离，适合放在 U 盘、移动硬盘或任意目录下使用，不写系统安装目录、不写用户主目录。
+
+**目录结构**（解压后即为便携包）：
+
+```
+ccgui-portable-x64/
+├── ccgui-next.exe        # 启动器（用户入口）
+├── portable              # 便携模式标志文件
+├── Program/
+│   ├── ccgui-next.exe            # 主程序
+│   ├── ccgui-computer-use.exe    # 电脑操控助手
+│   ├── agent-catalogs/           # 引擎目录配置
+│   └── skills/                   # 内置技能
+└── Data/                 # 用户数据（首次启动自动创建）
+```
+
+**启用方式**：
+
+- 保留根目录的 `portable` 标志文件，即激活便携模式。首次启动时 launcher 会创建 `Data/` 目录，所有用户数据（会话、设置、插件）写入 `Data/`，**不会**写入 `~/.ccgui-next`。
+- 删除 `portable` 标志文件，即切回默认数据目录 `~/.ccgui-next`。启动器会清理自己写入的指针文件；你自己手动放置的无标记指针文件不会被删除。
+
+**系统依赖**：需已安装 WebView2 Runtime（Windows 10/11 自带）。便携包不内置 WebView2。
+
+**安全提示**：出于安全约束，便携包应放在用户主目录之外（如 `D:\Tools\CCGUI\`）。若整个便携包位于用户主目录内，启动器会拒绝激活便携模式并报错退出。
+
+**构建便携包**：在 GitHub Actions 手动触发 **Build portable artifact** 工作流，产物为 `ccgui-portable-<版本>-x64.zip`，作为构建产物（artifact）上传。Windows 签名配置与正式版一致：配置了 Authenticode 时签名便携包内全部 exe，未配置则告警跳过。
+
 ---
 
 ## 把项目跑起来（启动教程）
