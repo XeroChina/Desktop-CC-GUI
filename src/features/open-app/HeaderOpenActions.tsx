@@ -399,7 +399,6 @@ export function HeaderOpenActions({ workspacePath }: { workspacePath: string }) 
         >
           <AriaDialog aria-label={t("openApp.more")} className="outline-none">
             <div className="flex w-full flex-col gap-0.5">
-              {OPEN_APP_TARGETS.map((target) => renderTargetRow(target))}
               {customApps.map((app) => renderTargetRow(app))}
               <div className="flex items-center gap-1 rounded-2lg pr-1.5">
                 <button

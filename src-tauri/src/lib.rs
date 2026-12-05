@@ -335,6 +335,12 @@ pub fn run() {
                     // 无装饰窗口默认没有 DWM 阴影；打开它保住阴影（也让四边缩放走原生路径）。
                     window_builder = window_builder.shadow(true);
                 }
+                // 便携模式把 WebView2 数据放进 Data/webview，避免写进
+                // %LOCALAPPDATA%；安装版保持系统默认位置。
+                if let Some(dir) = crate::paths::webview_data_dir() {
+                    let _ = std::fs::create_dir_all(&dir);
+                    window_builder = window_builder.data_directory(dir);
+                }
             }
             let main_window = window_builder
                 .build()

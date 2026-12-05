@@ -71,6 +71,12 @@ pub fn app_home() -> PathBuf {
     home_dir().join(".ccgui-next")
 }
 
+/// WebView2 数据目录（仅便携模式）：便携包 `Data/webview`。返回 `None`
+/// 表示用系统默认位置——安装版维持既有行为，避免迁移现有用户数据。
+pub fn webview_data_dir() -> Option<PathBuf> {
+    PORTABLE_HOME.as_ref().map(|home| home.join("webview"))
+}
+
 pub fn legacy_home() -> PathBuf {
     home_dir().join(".ccgui")
 }

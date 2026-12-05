@@ -112,7 +112,7 @@ fn create_window() -> Result<tauri::WebviewWindow, String> {
     }
     let settings = crate::settings::read_settings().unwrap_or_default();
     let scale = render_scale(settings.pet_scale.clamp(MIN_SCALE, MAX_SCALE));
-    let window = tauri::WebviewWindowBuilder::new(
+    let mut builder = tauri::WebviewWindowBuilder::new(
         app,
         LABEL,
         tauri::WebviewUrl::App("index.html".into()),
@@ -128,10 +128,15 @@ fn create_window() -> Result<tauri::WebviewWindow, String> {
     .skip_taskbar(true)
     .resizable(false)
     .shadow(false)
-    .inner_size(BUBBLE_WIDTH * scale, HEIGHT * scale + BUBBLE_HEIGHT)
-    .visible(false)
-    .build()
-    .map_err(|e| format!("create pet overlay: {e}"))?;
+    .inner_size(BUBBLE_WIDTH * scale, HEIGHT * scale + BUBBLE_HEIGHT);
+    if let Some(dir) = crate::paths::webview_data_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        builder = builder.data_directory(dir);
+    }
+    let window = builder
+        .visible(false)
+        .build()
+        .map_err(|e| format!("create pet overlay: {e}"))?;
     // The webview is wider than the visible pet to make room for its status
     // bubble.  Keep that transparent area click-through; the tracker enables
     // interaction only while the cursor is over the pet sprite bounds.

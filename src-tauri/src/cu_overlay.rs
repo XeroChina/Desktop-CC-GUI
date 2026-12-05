@@ -182,7 +182,7 @@ fn ensure_window() -> Result<(), String> {
     let (tx, rx) = std::sync::mpsc::channel();
     let app_handle = app.clone();
     app.run_on_main_thread(move || {
-        let result = tauri::WebviewWindowBuilder::new(
+        let mut builder = tauri::WebviewWindowBuilder::new(
             &app_handle,
             OVERLAY_LABEL,
             tauri::WebviewUrl::App("cursor.html".into()),
@@ -193,9 +193,12 @@ fn ensure_window() -> Result<(), String> {
         .skip_taskbar(true)
         .resizable(false)
         .shadow(false)
-        .inner_size(OVERLAY_SIZE, OVERLAY_SIZE)
-        .visible(false)
-        .build()
+        .inner_size(OVERLAY_SIZE, OVERLAY_SIZE);
+        if let Some(dir) = crate::paths::webview_data_dir() {
+            let _ = std::fs::create_dir_all(&dir);
+            builder = builder.data_directory(dir);
+        }
+        let result = builder.visible(false).build()
         .map(|win| {
             // Click-through: the overlay must never intercept the agent's
             // (or the user's) clicks at the target it hovers over.
