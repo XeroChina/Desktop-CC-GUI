@@ -2227,6 +2227,7 @@ mod terminal_event_tests {
             run_id: "image-payload-test".into(),
             db: None,
             followup: None,
+            auto_grant_tool_permissions: false,
         };
         let mut state = TurnState::new(None);
         core.dispatch_event(
