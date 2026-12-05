@@ -2038,6 +2038,7 @@ pub(crate) async fn run_plan_decision(
         run_id: run_id.clone(),
         db: Some(Arc::clone(&state.db)),
         followup: None,
+        auto_grant_tool_permissions: false,
     };
     let mut turn_state = TurnState::new(Some(thread_id.clone()));
     let mut view = TurnView::default();
@@ -2267,6 +2268,7 @@ mod tests {
             run_id: "test-run".to_string(),
             db: None,
             followup: None,
+            auto_grant_tool_permissions: false,
         };
         (core, registry, emitter)
     }

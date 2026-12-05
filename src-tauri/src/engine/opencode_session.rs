@@ -911,6 +911,7 @@ mod tests {
             run_id: "oc-test-run".to_string(),
             db: None,
             followup: None,
+            auto_grant_tool_permissions: false,
         };
         // The virtual registry entry the host path creates at send time.
         registry.insert(

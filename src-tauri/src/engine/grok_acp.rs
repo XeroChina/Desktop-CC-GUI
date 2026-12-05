@@ -583,6 +583,7 @@ mod tests {
             run_id: "test-run".to_string(),
             db: None,
             followup: None,
+            auto_grant_tool_permissions: false,
         };
         (core, registry, emitter)
     }

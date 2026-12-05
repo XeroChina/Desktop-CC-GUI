@@ -999,6 +999,9 @@ export const zh = {
     webAccessStopped: "已停止",
     webAccessAutoStart: "随应用自动开启",
     webAccessAutoStartDesc: "启动 CC GUI 桌面客户端时自动开启局域网内网访问",
+    autoGrantToolPermissions: "自动授权工具权限",
+    autoGrantToolPermissionsDesc:
+      "开启后，所有工具调用（如文件读写、命令执行）自动批准，不再弹出权限确认。模型向你提问（AskUserQuestion）仍需手动回答。",
     webAccessHostIp: "访问 IP / 网卡",
     webAccessHostIpDesc: "选择用于生成访问地址的主机 IP（如 Tailscale 或局域网网卡）",
     webAccessPort: "服务端口",
