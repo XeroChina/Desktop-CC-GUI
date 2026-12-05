@@ -689,6 +689,8 @@ export interface AppSettings {
   webRelayUnattended?: boolean | null;
   /** LAN web access auto-start on app launch (设置 → 远程访问 → 内网访问: 随应用自动开启). */
   webAccessAutoStart?: boolean | null;
+  /** Auto-grant tool permissions (设置 → 通用设置: 自动授权工具权限). */
+  autoGrantToolPermissions?: boolean;
   /** LAN web access fixed port (null/0 = auto). */
   webAccessPort?: number | null;
   /** LAN web access fixed auth token (null = auto generate & persist). */

@@ -1036,6 +1036,9 @@ export const en: Messages = {
     webAccessStopped: "Stopped",
     webAccessAutoStart: "Auto-start on launch",
     webAccessAutoStartDesc: "Automatically start LAN web access when CC GUI launches",
+    autoGrantToolPermissions: "Auto-grant tool permissions",
+    autoGrantToolPermissionsDesc:
+      "When on, all tool calls (file reads/writes, command execution, etc.) are approved automatically without a permission prompt. Questions the model asks you (AskUserQuestion) still require a manual answer.",
     webAccessHostIp: "Host IP / Interface",
     webAccessHostIpDesc: "Select the host IP address used in the access URL (e.g., Tailscale or LAN adapter)",
     webAccessPort: "Service Port",

@@ -75,6 +75,11 @@ pub struct AppSettings {
     /// 8-character pairing key, generated when the switch is turned on.
     #[serde(default)]
     pub web_auth_key: Option<String>,
+    /// 自动授权工具权限（设置 → 通用）。开启后，后端对所有引擎的
+    /// can_use_tool 请求自动回复 allow，不再拒绝或弹权限卡。
+    /// 不影响 AskUserQuestion（仍走 UI 问答）。默认关闭。
+    #[serde(default)]
+    pub auto_grant_tool_permissions: bool,
     /// Worker base URL for the outbound relay (设置 → 远程访问 → 外网访问),
     /// e.g. https://ccgui-relay.<account>.workers.dev.
     #[serde(default)]
@@ -410,6 +415,7 @@ impl Default for AppSettings {
             enabled_builtin_agent_ids: Vec::new(),
             web_auth_enabled: false,
             web_auth_key: None,
+            auto_grant_tool_permissions: false,
             web_relay_url: None,
             web_relay_key: None,
             web_relay_unattended: None,

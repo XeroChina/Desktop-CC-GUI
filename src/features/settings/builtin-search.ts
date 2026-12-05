@@ -48,6 +48,13 @@ const generalEntries: SettingsSearchEntry[] = [
         } satisfies SettingsSearchEntry,
       ]
     : []),
+  // 自动授权工具权限（设置 → 通用，外观区）
+  {
+    page: "general",
+    anchor: "autoGrantToolPermissions",
+    labelKey: "settings.autoGrantToolPermissions",
+    sectionKey: "settings.appearance",
+  },
   {
     page: "general",
     anchor: "language",
