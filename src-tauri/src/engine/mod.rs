@@ -1461,6 +1461,9 @@ async fn send_reserved(
     // MCP runtime snapshots are workspace-scoped; the event dispatcher only
     // has the run id, so remember the mapping for the run's lifetime.
     crate::mcp::register_run(&run_id, &launch.req.workspace.to_string_lossy());
+    // TurnCore 需要 auto_grant_tool_permissions 开关值；该开关是应用级设置，
+    // 在发送时刻读取当前设置，与 prepare_launch 内的读取范式一致。
+    let settings = crate::settings::read_settings().unwrap_or_default();
     let ctx = RunContext {
         core: TurnCore {
             sink: Arc::clone(&sink),
