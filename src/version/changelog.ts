@@ -29,6 +29,28 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.2.9",
+    date: "2026-12-06",
+    content: {
+      zh: `✨ 新功能
+- **自动授权工具权限**：设置 → 通用新增开关。开启后工具权限请求自动放行、不再逐条询问；关闭时沿用对话内的工具审批卡，可逐条选择「仅允许本次」或「拒绝」。
+- **便携化更彻底**：便携模式下 WebView2 数据一并写入便携包 Data/webview，不再残留到 %LOCALAPPDATA%；会话库、设置、插件原本就随便携目录携带。
+- **打开方式菜单精简**：弹出菜单不再列出 VS Code / Cursor / Finder / IntelliJ 预设项，仅保留你添加的程序与终端 / 启动脚本（顶栏图标不变）。
+
+🐛 修复
+- **工具审批回归**：同步官方最新代码，修复工具权限一直只被自动拒绝、无法在对话里逐条审批的问题。
+- **文件读取**：未指定编码时不再向读取接口传多余的 undefined 参数。`,
+      en: `✨ New
+- **Auto-grant tool permissions**: a new switch in Settings → General. When on, tool-permission requests are approved automatically instead of asking one by one; when off, the in-conversation approval card is used so you can pick "Allow once" or "Deny" per request.
+- **More complete portability**: in portable mode the WebView2 data now lives in the package's Data/webview as well, instead of leaking into %LOCALAPPDATA%; the session store, settings and plugins already travelled with the portable directory.
+- **Leaner "open with" menu**: the popover no longer lists the VS Code / Cursor / Finder / IntelliJ presets — only your own added programs plus terminal / launch script (header icons unchanged).
+
+🐛 Fixes
+- **Tool approval regression**: synced the latest upstream code, fixing tool permissions being auto-denied without an in-conversation approval card.
+- **File reads**: no longer passes a stray undefined argument to the read call when no encoding is specified.`,
+    },
+  },
+  {
     version: "1.2.7",
     date: "2026-12-01",
     content: {
