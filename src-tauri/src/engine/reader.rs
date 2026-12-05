@@ -381,6 +381,38 @@ pub(crate) fn expire_parked_plans(core: &TurnCore, state: &mut TurnState, key: &
     }
 }
 
+/// 构造 can_use_tool 的 control_response 回复。`allow` 为 true 时放行
+/// 工具权限，否则拒绝并附说明文字。回复经 registry.write_line 写回 CLI
+/// stdin。
+fn permission_control_response(request_id: &str, tool_name: &str, allow: bool) -> String {
+    if allow {
+        serde_json::json!({
+            "type": "control_response",
+            "response": {
+                "subtype": "success",
+                "request_id": request_id,
+                "response": { "behavior": "allow" },
+            },
+        })
+        .to_string()
+    } else {
+        serde_json::json!({
+            "type": "control_response",
+            "response": {
+                "subtype": "success",
+                "request_id": request_id,
+                "response": {
+                    "behavior": "deny",
+                    "message": format!(
+                        "This client cannot show tool-permission prompts; the {tool_name} call was denied. Work around it, or tell the user what you would have run so they can approve it another way."
+                    ),
+                },
+            },
+        })
+        .to_string()
+    }
+}
+
 impl TurnCore {
     /// Adopt a native session id: rekey the registry entry (no overwrite) and
     /// remember it for subsequent event payloads.
@@ -782,24 +814,13 @@ impl TurnCore {
                 // No approval UI in this client: deny in place so the CLI is
                 // not left parked until its deadline. Net behavior matches
                 // the pre-control-protocol headless run (ask -> denial, the
-                // model works around it). Best effort: if the pipe is gone
-                // the CLI is already dead and its own deadline settles.
+                // model works around it). When auto_grant_tool_permissions
+                // is on, the switch turns the reply into allow instead.
+                // Best effort: if the pipe is gone the CLI is already dead
+                // and its own deadline settles.
                 let registry = Arc::clone(&self.registry);
                 let run_id = self.run_id.clone();
-                let line = serde_json::json!({
-                    "type": "control_response",
-                    "response": {
-                        "subtype": "success",
-                        "request_id": request_id,
-                        "response": {
-                            "behavior": "deny",
-                            "message": format!(
-                                "This client cannot show tool-permission prompts; the {tool_name} call was denied. Work around it, or tell the user what you would have run so they can approve it another way."
-                            ),
-                        },
-                    },
-                })
-                .to_string();
+                let line = permission_control_response(&request_id, &tool_name, self.auto_grant_tool_permissions);
                 tokio::spawn(async move {
                     let _ = registry.write_line(&run_id, line).await;
                 });
@@ -2306,5 +2327,33 @@ mod plan_dispatch_tests {
                 .contains("could not be persisted"),
             "{error}"
         );
+    }
+}
+
+#[cfg(test)]
+mod permission_control_response_tests {
+    use super::*;
+
+    #[test]
+    fn permission_control_response_denies_when_auto_grant_off() {
+        let line = permission_control_response("req-1", "Bash", false);
+        let parsed: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(parsed["response"]["response"]["behavior"], "deny");
+        assert_eq!(parsed["response"]["request_id"], "req-1");
+        // deny 附带说明文字
+        assert!(parsed["response"]["response"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("denied"));
+    }
+
+    #[test]
+    fn permission_control_response_allows_when_auto_grant_on() {
+        let line = permission_control_response("req-2", "Edit", true);
+        let parsed: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(parsed["response"]["response"]["behavior"], "allow");
+        assert_eq!(parsed["response"]["request_id"], "req-2");
+        // allow 不附带 deny 说明文字
+        assert!(parsed["response"]["response"].get("message").is_none());
     }
 }
