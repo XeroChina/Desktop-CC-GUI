@@ -219,6 +219,11 @@ function useGeneralSettingsState() {
     useChatStore.getState().setWideLayout(wide);
     void save({ chatWideLayout: wide });
   };
+  const onAutoGrantToolPermissionsChange = (enabled: boolean) => {
+    if (!settings) return;
+    setSettings({ ...settings, autoGrantToolPermissions: enabled });
+    void save({ autoGrantToolPermissions: enabled });
+  };
   const onNotificationPrefChange = (patch: Partial<AppSettings>) => {
     if (!settings) return;
     setSettings({ ...settings, ...patch });
@@ -319,6 +324,7 @@ function useGeneralSettingsState() {
     onFontModeChange,
     onFontFilePick,
     onNotificationPrefChange,
+    onAutoGrantToolPermissionsChange,
   };
 }
 
@@ -339,6 +345,7 @@ function AppearanceCard({
   onThreadLimitCommit,
   onThreadLimitKeyDown,
   onWideLayoutChange,
+  onAutoGrantToolPermissionsChange,
 }: {
   settings: AppSettings;
   limitText: string | null;
@@ -355,6 +362,7 @@ function AppearanceCard({
   onThreadLimitCommit: () => void;
   onThreadLimitKeyDown: (event: KeyboardEvent) => void;
   onWideLayoutChange: (wide: boolean) => void;
+  onAutoGrantToolPermissionsChange: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation();
   // 对话栏宽度档位存在 localStorage（与界面缩放同一范式），不进 AppSettings：
@@ -378,6 +386,18 @@ function AppearanceCard({
             <SelectItem id="light">{t("settings.themeLight")}</SelectItem>
             <SelectItem id="dark">{t("settings.themeDark")}</SelectItem>
           </Select>
+        </SettingsRow>
+        <SettingsRow
+          anchor="autoGrantToolPermissions"
+          label={t("settings.autoGrantToolPermissions")}
+          description={t("settings.autoGrantToolPermissionsDesc")}
+        >
+          <Switch
+            size="sm"
+            aria-label={t("settings.autoGrantToolPermissions")}
+            isSelected={settings.autoGrantToolPermissions === true}
+            onChange={onAutoGrantToolPermissionsChange}
+          />
         </SettingsRow>
         {IS_WINDOWS && !isWeb && (
           <SettingsRow
@@ -958,6 +978,7 @@ export function GeneralSection() {
     onSendShortcutChange,
     onThinkingAutoCollapseChange,
     onWideLayoutChange,
+    onAutoGrantToolPermissionsChange,
     fontBusy,
     typographyBusy,
     onTypographyChange,
@@ -992,6 +1013,7 @@ export function GeneralSection() {
           onThreadLimitCommit={commitThreadLimitText}
           onThreadLimitKeyDown={onThreadLimitKeyDown}
           onWideLayoutChange={onWideLayoutChange}
+          onAutoGrantToolPermissionsChange={onAutoGrantToolPermissionsChange}
         />
       )}
       {settings && (

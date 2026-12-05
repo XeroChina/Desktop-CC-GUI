@@ -974,6 +974,9 @@ export const ko: Messages = {
     webAccessStopped: "중지됨",
     webAccessAutoStart: "앱 실행 시 자동 시작",
     webAccessAutoStartDesc: "CC GUI 실행 시 LAN 웹 접속 자동 시작",
+    autoGrantToolPermissions: "도구 권한 자동 허용",
+    autoGrantToolPermissionsDesc:
+      "기능을 켜면 모든 도구 호출(파일 읽기/쓰기, 명령 실행 등)을 자동으로 허용하여 권한 확인 창을 표시하지 않습니다. 모델이 질문하는(AskUserQuestion) 경우는 여전히 직접 답변해야 합니다.",
     webAccessHostIp: "호스트 IP / 인터페이스",
     webAccessHostIpDesc: "접속 URL에 사용할 호스트 IP 주소를 선택하세요(예: Tailscale 또는 LAN 어댑터)",
     webAccessPort: "서비스 포트",
