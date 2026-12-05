@@ -351,6 +351,9 @@ pub(crate) struct TurnCore {
     /// mission turns, other engines, tests — keeps the old settle behavior:
     /// stdin closes at `done` and the process exits instead of idling.
     pub(crate) followup: Option<FollowupPrefs>,
+    /// 自动授权工具权限开关（取自发送时的设置）。为 true 时，
+    /// ControlPermissionDeny 处理改发 allow 而非 deny。
+    pub(crate) auto_grant_tool_permissions: bool,
 }
 /// 停住的计划审批随运行消亡:原生请求不再有效,记录过期并推送
 /// PlanReviewSettled,历史 UI 不得假装还能批准(PRD §8 防线 3)。
@@ -1650,6 +1653,7 @@ mod staging_tests {
             run_id: "test".into(),
             db: None,
             followup: None,
+            auto_grant_tool_permissions: false,
         };
         let mut state = TurnState::new(None);
         for (model, reports_served) in [(Some("claude-opus-5-5".to_string()), true), (None, false)]
@@ -1708,6 +1712,7 @@ mod staging_tests {
                     run_id: "test".into(),
                     db: None,
                     followup: None,
+                    auto_grant_tool_permissions: false,
                 },
                 engine_impl: Box::new(grok::GrokEngine),
                 pid: 0,
@@ -1777,6 +1782,7 @@ mod staging_tests {
                 run_id: "run-abort".into(),
                 db: None,
                 followup: None,
+                auto_grant_tool_permissions: false,
             },
             engine_impl: Box::new(grok::GrokEngine),
             pid: 4242,
@@ -1885,6 +1891,7 @@ mod terminal_event_tests {
                     run_id: "pa-relay-test".into(),
                     db: None,
                     followup: None,
+                    auto_grant_tool_permissions: false,
                 };
                 let mut state = TurnState::new(None);
                 core.dispatch_event(
@@ -1920,6 +1927,7 @@ mod terminal_event_tests {
             run_id: "gen-ms-test".into(),
             db: None,
             followup: None,
+            auto_grant_tool_permissions: false,
         };
         let mut state = TurnState::new(Some("session".into()));
         let tool_start = || EngineEvent::Message {
@@ -1979,6 +1987,7 @@ mod terminal_event_tests {
                 run_id: "terminal-test".into(),
                 db: None,
                 followup: None,
+                auto_grant_tool_permissions: false,
             };
             let mut state = TurnState::new(Some("session".into()));
             core.dispatch_event(&mut state, EngineEvent::Delta("完成中文与 emoji 🐎".into()));
@@ -2077,6 +2086,7 @@ mod terminal_event_tests {
                     run_id: run_id.into(),
                     db: None,
                     followup: None,
+                    auto_grant_tool_permissions: false,
                 },
                 engine_impl: Box::new(crate::engine::pi_family::pi()),
                 pid,
@@ -2174,6 +2184,7 @@ mod plan_dispatch_tests {
             run_id: "run-plan".into(),
             db: Some(Arc::clone(&db)),
             followup: None,
+            auto_grant_tool_permissions: false,
         };
         core.registry.insert(
             "run-plan".into(),

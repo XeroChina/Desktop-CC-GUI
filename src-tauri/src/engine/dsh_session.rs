@@ -1438,6 +1438,7 @@ mod tests {
             run_id: "test-run".to_string(),
             db: None,
             followup: None,
+            auto_grant_tool_permissions: false,
         };
         let mut state = TurnState::new(None);
         let mut view = TurnView::default();
@@ -1734,6 +1735,7 @@ mod tests {
             run_id: "test-run".to_string(),
             db: None,
             followup: None,
+            auto_grant_tool_permissions: false,
         };
         let req = SendRequest {
             session_id: None,
@@ -1825,6 +1827,7 @@ mod tests {
                     run_id: "test-run".to_string(),
                     db: None,
                     followup: None,
+                    auto_grant_tool_permissions: false,
                 };
                 let req = SendRequest {
                     session_id,
@@ -1922,6 +1925,7 @@ mod tests {
             run_id: "test-run".to_string(),
             db: None,
             followup: None,
+            auto_grant_tool_permissions: false,
         };
         (core, registry, emitter)
     }

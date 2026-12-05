@@ -1481,6 +1481,7 @@ async fn send_reserved(
                     computer_use: launch.req.computer_use == Some(true),
                 }
             }),
+            auto_grant_tool_permissions: settings.auto_grant_tool_permissions,
         },
         engine_impl: launch.engine_impl,
         pid,
@@ -1552,6 +1553,7 @@ async fn send_host_stream(
         db: Some(Arc::clone(&state.db)),
         // Host-stream engines never emit BackgroundTasks; no follow-up parking.
         followup: None,
+        auto_grant_tool_permissions: false,
     };
     let resume_session_id = launch.req.session_id.clone();
     let task = match engine.as_str() {
@@ -3067,6 +3069,7 @@ mod retry_lifecycle_tests {
             run_id: "bg-run".to_string(),
             db: None,
             followup: Some(test_followup_prefs()),
+            auto_grant_tool_permissions: false,
         };
         let mut state = TurnState::new(Some("s-1".to_string()));
         let done = || EngineEvent::Done {
@@ -3110,6 +3113,7 @@ mod retry_lifecycle_tests {
             run_id: "settled-run".to_string(),
             db: None,
             followup: None,
+            auto_grant_tool_permissions: false,
         };
         let mut state = TurnState::new(Some("session".to_string()));
         for event in [
@@ -3174,6 +3178,7 @@ mod retry_lifecycle_tests {
                 db: None,
                 // Chat-eligible so claude replays exercise follow-up parking.
                 followup: Some(test_followup_prefs()),
+                auto_grant_tool_permissions: false,
             },
             engine_impl,
             pid: child.id().unwrap(),
@@ -3225,6 +3230,7 @@ mod retry_lifecycle_tests {
                 run_id: "plain-stdout-run".to_string(),
                 db: None,
                 followup: None,
+                auto_grant_tool_permissions: false,
             },
             engine_impl: Box::new(codex::CodexEngine),
             pid: child.id().unwrap(),
@@ -3739,6 +3745,7 @@ mod retry_lifecycle_tests {
                 run_id: "pipe-held-run".to_string(),
                 db: None,
                 followup: None,
+                auto_grant_tool_permissions: false,
             },
             engine_impl: Box::new(pi_family::omp()),
             pid,
