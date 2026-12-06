@@ -131,6 +131,10 @@ jobs:
         shell: pwsh
         env:
           NODE_OPTIONS: "--max-old-space-size=8192"
+          # 注意：该 secret 存的是私钥「原文」（key.txt 全文，含首行
+          # untrusted comment），不是 base64。变量名沿用上游 _B64，实际由
+          # tauri build 按密钥文本解析——存成 base64 会报
+          # "Missing encoded key in secret key"。
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_B64 }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           SIGN_CONFIG: ${{ steps.winsign.outputs.config }}
