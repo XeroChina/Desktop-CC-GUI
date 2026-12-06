@@ -1,0 +1,329 @@
+name: Release Windows (x64)
+
+# Windows-only release path for this fork. Mirrors the Windows job of
+# release.yml but skips macOS/Linux so a Windows x64 build can ship on its
+# own. The updater manifest (latest.json) points at THIS repository, matching
+# plugins.updater.endpoints in src-tauri/tauri.conf.json.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "要发布的版本号，须与 src-tauri/tauri.conf.json 一致（如 1.2.10）"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  preflight:
+    name: verify version input
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Validate requested version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::版本号格式应为 X.Y.Z，收到: '$INPUT_VERSION'"
+            exit 1
+          fi
+          CONFIG_VERSION=$(python3 -c "import json,pathlib;print(json.loads(pathlib.Path('src-tauri/tauri.conf.json').read_text())['version'])")
+          if [ "$INPUT_VERSION" != "$CONFIG_VERSION" ]; then
+            echo "::error::输入版本 ($INPUT_VERSION) 与 tauri.conf.json ($CONFIG_VERSION) 不一致，终止发版"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v${INPUT_VERSION}" > /dev/null 2>&1; then
+            echo "::error::tag v${INPUT_VERSION} 已存在，说明该版本已发布过，终止发版"
+            exit 1
+          fi
+          echo "version check ok: v${INPUT_VERSION}"
+
+  build_windows:
+    name: windows (x64)
+    runs-on: windows-latest
+    environment: release
+    needs: preflight
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          cache-bin: false
+          shared-key: v1-win-x64-rust
+          cache-on-failure: true
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # Fail the release instead of shipping a broken installer: the built-in
+      # agent catalog hash check rejects any prompt whose bytes drifted (CRLF
+      # checkout, missing .gitattributes), and there is no runtime workaround.
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+      # Authenticode. With a provider configured (Azure Trusted Signing or a
+      # certificate — see scripts/windows-sign.ps1) tauri signs the exe, extra
+      # binaries, installer and uninstaller. With none configured the
+      # installer still builds unsigned and the run says so.
+      - name: Configure Windows code signing
+        id: winsign
+        shell: pwsh
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          WINDOWS_CERTIFICATE_PFX_B64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_B64 }}
+          WINDOWS_CERTIFICATE_THUMBPRINT: ${{ vars.WINDOWS_CERTIFICATE_THUMBPRINT || secrets.WINDOWS_CERTIFICATE_THUMBPRINT }}
+        run: |
+          $mode = 'none'
+          if ($env:WINDOWS_CERTIFICATE_THUMBPRINT) { $mode = 'thumbprint' }
+          if ($env:WINDOWS_CERTIFICATE_PFX_B64) { $mode = 'pfx' }
+          if ($env:AZURE_SIGNING_ENDPOINT) { $mode = 'azure' }
+          "mode=$mode" >> $env:GITHUB_OUTPUT
+          if ($mode -eq 'none') {
+            Write-Output "::warning::Windows installer is UNSIGNED: no Authenticode provider configured (see scripts/windows-sign.ps1)"
+            exit 0
+          }
+          if ($mode -eq 'pfx') {
+            $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX_B64))
+            "WINDOWS_CERTIFICATE_PFX=$pfx" >> $env:GITHUB_ENV
+          }
+          if ($mode -eq 'azure') {
+            cargo install trusted-signing-cli --locked
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $script = Join-Path $env:GITHUB_WORKSPACE 'scripts/windows-sign.ps1'
+          $config = @{ bundle = @{ windows = @{ signCommand = @{
+            cmd = 'pwsh'
+            args = @('-NoProfile', '-NonInteractive', '-File', $script, '%1')
+          } } } } | ConvertTo-Json -Depth 8 -Compress
+          $path = Join-Path $env:RUNNER_TEMP 'tauri.windows-sign.conf.json'
+          Set-Content -LiteralPath $path -Value $config -Encoding utf8NoBOM
+          "config=$path" >> $env:GITHUB_OUTPUT
+
+      # Seed the NSIS cache so bundling does not depend on tauri-bundler's
+      # single unretried GET (see release.yml for the full note).
+      - name: Prefetch NSIS toolchain
+        shell: pwsh
+        run: pwsh -NoProfile -NonInteractive -File scripts/prefetch-tauri-nsis.ps1
+
+      - name: Build Windows installer
+        shell: pwsh
+        env:
+          NODE_OPTIONS: "--max-old-space-size=8192"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_B64 }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          SIGN_CONFIG: ${{ steps.winsign.outputs.config }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE || secrets.AZURE_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_CERTIFICATE_THUMBPRINT: ${{ vars.WINDOWS_CERTIFICATE_THUMBPRINT || secrets.WINDOWS_CERTIFICATE_THUMBPRINT }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL || secrets.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          $signConfig = @()
+          if ($env:SIGN_CONFIG) { $signConfig = @('--config', $env:SIGN_CONFIG) }
+          pnpm exec tauri build --config src-tauri/tauri.windows.conf.json @signConfig --bundles nsis
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Only runs when an Authenticode provider is configured; an unsigned
+      # build (mode == 'none') skips this check by design.
+      - name: Verify Authenticode signatures
+        if: steps.winsign.outputs.mode != 'none'
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe)
+          if ($installers.Count -eq 0) { Write-Output "::error::no NSIS installer was built"; exit 1 }
+          $files = @($installers)
+          foreach ($installer in $installers) {
+            $out = Join-Path $env:RUNNER_TEMP ("unpacked-" + $installer.BaseName)
+            7z x -y "-o$out" $installer.FullName | Out-Null
+            if ($LASTEXITCODE -ne 0) { Write-Output "::error::7-Zip could not unpack $($installer.Name)"; exit 1 }
+            $inner = @(Get-ChildItem -LiteralPath $out -Recurse -Filter *.exe)
+            if (-not ($inner | Where-Object Name -eq 'ccgui-computer-use.exe')) {
+              Write-Output "::error::$($installer.Name) does not contain ccgui-computer-use.exe"
+              exit 1
+            }
+            $files += $inner
+          }
+          $unsigned = @($files | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' })
+          foreach ($file in $unsigned) { Write-Output "::error::not validly signed: $($file.FullName)" }
+          if ($unsigned.Count -gt 0) { exit 1 }
+          $files | ForEach-Object { Write-Output "signed: $($_.Name)" }
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.exe.sig
+          if-no-files-found: error
+
+  release:
+    name: publish windows release
+    runs-on: ubuntu-latest
+    environment: release
+    needs:
+      - build_windows
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: release-artifacts
+
+      - name: Build latest.json and release notes
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path("src-tauri/tauri.conf.json").read_text())
+          print(data["version"])
+          PY
+          )
+
+          LAST_TAG=$(git tag --sort=-version:refname \
+            | grep -v "^v${VERSION}$" \
+            | head -n 1 || true)
+          RANGE_END="${GITHUB_SHA}"
+          if [ -n "$LAST_TAG" ]; then
+            git log "${LAST_TAG}..${RANGE_END}" --pretty=format:"%s" > release-artifacts/release-commits.txt
+          else
+            git log "${RANGE_END}" --pretty=format:"%s" > release-artifacts/release-commits.txt
+          fi
+
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          lines = Path("release-artifacts/release-commits.txt").read_text().splitlines()
+          pattern = re.compile(r"^(feat|fix|perf)(?:\([^)]*\))?:\s*(.+)$", re.IGNORECASE)
+          groups = {"feat": [], "fix": [], "perf": []}
+          for line in lines:
+              match = pattern.match(line.strip())
+              if not match:
+                  continue
+              kind = match.group(1).lower()
+              message = match.group(2).strip()
+              if message:
+                  groups[kind].append(message)
+
+          sections = [
+              ("## New Features", "feat"),
+              ("## Fixes", "fix"),
+              ("## Performance Improvements", "perf"),
+          ]
+          output = []
+          for title, key in sections:
+              items = groups[key]
+              if not items:
+                  continue
+              output.append(title)
+              output.extend([f"- {item}" for item in items])
+              output.append("")
+
+          notes = "\n".join(output).strip()
+          if not notes:
+              notes = "- No user-facing changes."
+
+          Path("release-artifacts/release-notes.md").write_text(notes + "\n")
+          PY
+
+          python3 - <<PY
+          import json
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          version = "${VERSION}"
+          repo = "XeroChina/Desktop-CC-GUI"
+          notes = Path("release-artifacts/release-notes.md").read_text().strip()
+
+          def asset_name(name):
+            # GitHub sanitizes spaces to dots in uploaded asset names while
+            # tauri emits the literal productName; latest.json must match.
+            return name.replace(" ", ".")
+
+          platforms = {}
+          for nsis in sorted(Path("release-artifacts").rglob("*-setup.exe")):
+            if nsis.name.endswith(".sig"):
+              continue
+            sig = Path(str(nsis) + ".sig")
+            if not sig.exists():
+              continue
+            platforms["windows-x86_64"] = {
+              "url": f"https://github.com/{repo}/releases/download/v{version}/{asset_name(nsis.name)}",
+              "signature": sig.read_text().strip(),
+            }
+            break
+
+          payload = {
+            "version": version,
+            "notes": notes,
+            "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "platforms": platforms,
+          }
+          Path("release-artifacts/latest.json").write_text(json.dumps(payload, indent=2) + "\n")
+          PY
+
+      - name: Create GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path("src-tauri/tauri.conf.json").read_text())
+          print(data["version"])
+          PY
+          )
+
+          ASSETS=()
+          for pattern in \
+            "release-artifacts/*-setup.exe" \
+            "release-artifacts/*-setup.exe.sig" \
+            "release-artifacts/latest.json"
+          do
+            for f in $pattern; do
+              [ -e "$f" ] && ASSETS+=("$f")
+            done
+          done
+
+          gh release create "v${VERSION}" \
+            --title "v${VERSION}" \
+            --notes-file release-artifacts/release-notes.md \
+            --target "$GITHUB_SHA" \
+            "${ASSETS[@]}"
