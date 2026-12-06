@@ -98,33 +98,15 @@ describe("HeaderOpenActions add-program", () => {
     });
   }
 
-  it("opens IDEA from the pinned button and reports launcher failures", async () => {
+  it("不再把预设打开目标固定在顶栏（本地已固定的预设 id 也会被过滤）", async () => {
     await act(async () => {
-      writePinnedIds(["idea"]);
+      writePinnedIds(["idea", "vscode"]);
       root.render(<HeaderOpenActions workspacePath="/workspace" />);
     });
-    mocks.openWorkspaceIn.mockRejectedValueOnce("IDEA launcher failed");
-    await act(async () => {
-      document
-        .querySelector<HTMLButtonElement>('[aria-label="在 IntelliJ IDEA 中打开"]')!
-        .click();
-    });
-    expect(mocks.openWorkspaceIn).toHaveBeenLastCalledWith("/workspace", {
-      appName: "IntelliJ IDEA",
-    });
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
-      "无法在 IntelliJ IDEA 中打开：IDEA launcher failed",
-    );
-    await act(async () => {
-      buttonByText("关闭")!.click();
-    });
-    expect(document.querySelector('[role="alert"]')).toBeNull();
-    await act(async () => {
-      document
-        .querySelector<HTMLButtonElement>('[aria-label="在 IntelliJ IDEA 中打开"]')!
-        .click();
-    });
-    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      document.querySelector('[aria-label="在 IntelliJ IDEA 中打开"]'),
+    ).toBeNull();
+    expect(document.querySelector('[aria-label="在 VS Code 中打开"]')).toBeNull();
   });
 
   it("opens the real native session content in a custom editor", async () => {
@@ -176,8 +158,8 @@ describe("HeaderOpenActions add-program", () => {
       await act(async () => root.render(<HeaderOpenActions workspacePath="/workspace" />));
       await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="在 Editor 中打开"]')!.click());
       expect(mocks.openCustomProgram).toHaveBeenLastCalledWith("/program/editor.exe", "/workspace");
-      await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="在 VS Code 中打开"]')!.click());
-      expect(mocks.openWorkspaceIn).toHaveBeenLastCalledWith("/workspace", expect.any(Object));
+      // 预设打开目标不再固定在顶栏（即使本地仍存着 vscode）
+      expect(document.querySelector('[aria-label="在 VS Code 中打开"]')).toBeNull();
     } finally {
       await act(async () => useFilesStore.setState(previous));
     }

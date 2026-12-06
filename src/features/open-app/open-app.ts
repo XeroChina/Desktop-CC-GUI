@@ -127,10 +127,15 @@ export const TERMINAL_ACTION_ID = "terminal";
 export const LAUNCH_SCRIPT_ACTION_ID = "launchScript";
 
 export const DEFAULT_PINNED_IDS: readonly string[] = [
-  DEFAULT_OPEN_APP_ID,
   TERMINAL_ACTION_ID,
   LAUNCH_SCRIPT_ACTION_ID,
 ];
+
+/** 预设「打开方式」目标不再固定在顶栏（弹出菜单里的目标列表也已隐藏）。
+ *  保留该集合用于过滤老用户本地已固定的预设 id，让升级后这些按钮一并消失。 */
+const PRESET_TARGET_IDS: ReadonlySet<string> = new Set(
+  OPEN_APP_TARGETS.map((target) => target.id),
+);
 
 // useSyncExternalStore snapshot: cache by raw value so repeated reads return
 // a stable reference until a write (or external clear) changes the key.
@@ -173,8 +178,9 @@ export function readPinnedIds(): string[] {
       raw = JSON.stringify(ids);
     }
   }
-  pinnedSnapshot = { raw, ids };
-  return ids;
+  const visible = ids.filter((id) => !PRESET_TARGET_IDS.has(id));
+  pinnedSnapshot = { raw, ids: visible };
+  return visible;
 }
 
 /** Notifies subscribers (the launch-script cluster) after a pin change. */
