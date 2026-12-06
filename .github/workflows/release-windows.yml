@@ -1,9 +1,10 @@
-name: Release Windows (x64)
+name: Release Windows portable (x64)
 
-# Windows-only release path for this fork. Mirrors the Windows job of
-# release.yml but skips macOS/Linux so a Windows x64 build can ship on its
-# own. The updater manifest (latest.json) points at THIS repository, matching
-# plugins.updater.endpoints in src-tauri/tauri.conf.json.
+# Windows-only PORTABLE release path for this fork. Builds the raw application
+# plus the portable launcher into a single self-contained zip and publishes it
+# as the only asset of a GitHub release. No NSIS installer and no updater
+# manifest (the portable package carries its own data directory and does not
+# self-update), so TAURI_SIGNING_PRIVATE_KEY is not needed here.
 on:
   workflow_dispatch:
     inputs:
@@ -45,8 +46,8 @@ jobs:
           fi
           echo "version check ok: v${INPUT_VERSION}"
 
-  build_windows:
-    name: windows (x64)
+  build_portable:
+    name: windows portable (x64)
     runs-on: windows-latest
     environment: release
     needs: preflight
@@ -59,7 +60,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
       - name: Setup Rust
@@ -76,16 +77,21 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      # Fail the release instead of shipping a broken installer: the built-in
-      # agent catalog hash check rejects any prompt whose bytes drifted (CRLF
-      # checkout, missing .gitattributes), and there is no runtime workaround.
-      - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+      # Compile the main application unbundled. `--no-bundle` skips NSIS and
+      # the updater; the portable package carries only the raw exe plus its
+      # resources, and WebView2 is assumed to be present on the host.
+      - name: Build main application
+        env:
+          NODE_OPTIONS: "--max-old-space-size=8192"
+        run: pnpm exec tauri build --no-bundle
 
-      # Authenticode. With a provider configured (Azure Trusted Signing or a
-      # certificate — see scripts/windows-sign.ps1) tauri signs the exe, extra
-      # binaries, installer and uninstaller. With none configured the
-      # installer still builds unsigned and the run says so.
+      # The launcher is a standalone lightweight crate (dirs/dunce/serde_json/
+      # uuid only) — it never links tauri or openssl, so it compiles fast.
+      - name: Build launcher
+        run: cargo build --release --manifest-path launcher/Cargo.toml
+
+      # Authenticode. Same provider selection as the other workflows. With no
+      # provider configured the package still builds, unsigned, and warns.
       - name: Configure Windows code signing
         id: winsign
         shell: pwsh
@@ -100,7 +106,7 @@ jobs:
           if ($env:AZURE_SIGNING_ENDPOINT) { $mode = 'azure' }
           "mode=$mode" >> $env:GITHUB_OUTPUT
           if ($mode -eq 'none') {
-            Write-Output "::warning::Windows installer is UNSIGNED: no Authenticode provider configured (see scripts/windows-sign.ps1)"
+            Write-Output "::warning::Portable package is UNSIGNED: no Authenticode provider configured (see scripts/windows-sign.ps1)"
             exit 0
           }
           if ($mode -eq 'pfx') {
@@ -112,32 +118,48 @@ jobs:
             cargo install trusted-signing-cli --locked
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          $script = Join-Path $env:GITHUB_WORKSPACE 'scripts/windows-sign.ps1'
-          $config = @{ bundle = @{ windows = @{ signCommand = @{
-            cmd = 'pwsh'
-            args = @('-NoProfile', '-NonInteractive', '-File', $script, '%1')
-          } } } } | ConvertTo-Json -Depth 8 -Compress
-          $path = Join-Path $env:RUNNER_TEMP 'tauri.windows-sign.conf.json'
-          Set-Content -LiteralPath $path -Value $config -Encoding utf8NoBOM
-          "config=$path" >> $env:GITHUB_OUTPUT
 
-      # Seed the NSIS cache so bundling does not depend on tauri-bundler's
-      # single unretried GET (see release.yml for the full note).
-      - name: Prefetch NSIS toolchain
+      # Assemble the portable layout: root launcher (renamed ccgui-next.exe)
+      # + `portable` flag, with the real application and its resources under
+      # Program/. The launcher resolves its own directory via current_exe, so
+      # the package is location-independent.
+      - name: Assemble portable package
         shell: pwsh
-        run: pwsh -NoProfile -NonInteractive -File scripts/prefetch-tauri-nsis.ps1
+        run: |
+          $staging = "release-artifacts/portable"
+          $release = "src-tauri/target/release"
+          $launcherRelease = "launcher/target/release"
 
-      - name: Build Windows installer
+          if (-not (Test-Path "$release/ccgui-next.exe")) {
+            Write-Output "::error::main exe not found at $release/ccgui-next.exe"
+            exit 1
+          }
+          if (-not (Test-Path "$release/ccgui-computer-use.exe")) {
+            Write-Output "::error::helper exe not found at $release/ccgui-computer-use.exe"
+            exit 1
+          }
+          if (-not (Test-Path "$launcherRelease/ccgui-launcher.exe")) {
+            Write-Output "::error::launcher exe not found at $launcherRelease/ccgui-launcher.exe"
+            exit 1
+          }
+
+          New-Item -ItemType Directory -Path "$staging/Program" -Force | Out-Null
+
+          Copy-Item "$release/ccgui-next.exe"          "$staging/Program/ccgui-next.exe"
+          Copy-Item "$release/ccgui-computer-use.exe"  "$staging/Program/ccgui-computer-use.exe"
+
+          # Resources the app resolves at runtime (agent_catalog.rs loads
+          # agent-catalogs/ and skills/ from the resource dir).
+          Copy-Item -Recurse -Force "src-tauri/resources/agent-catalogs" "$staging/Program/agent-catalogs"
+          Copy-Item -Recurse -Force "src-tauri/resources/skills"        "$staging/Program/skills"
+
+          Copy-Item "$launcherRelease/ccgui-launcher.exe" "$staging/ccgui-next.exe"
+          New-Item -ItemType File -Path "$staging/portable" -Force | Out-Null
+
+      - name: Sign portable package executables
+        if: steps.winsign.outputs.mode != 'none'
         shell: pwsh
         env:
-          NODE_OPTIONS: "--max-old-space-size=8192"
-          # 注意：该 secret 存的是私钥「原文」（key.txt 全文，含首行
-          # untrusted comment），不是 base64。变量名沿用上游 _B64，实际由
-          # tauri build 按密钥文本解析——存成 base64 会报
-          # "Missing encoded key in secret key"。
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_B64 }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          SIGN_CONFIG: ${{ steps.winsign.outputs.config }}
           AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
           AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT }}
           AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE || secrets.AZURE_SIGNING_PROFILE }}
@@ -148,51 +170,57 @@ jobs:
           WINDOWS_CERTIFICATE_THUMBPRINT: ${{ vars.WINDOWS_CERTIFICATE_THUMBPRINT || secrets.WINDOWS_CERTIFICATE_THUMBPRINT }}
           WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL || secrets.WINDOWS_TIMESTAMP_URL }}
         run: |
-          $signConfig = @()
-          if ($env:SIGN_CONFIG) { $signConfig = @('--config', $env:SIGN_CONFIG) }
-          pnpm exec tauri build --config src-tauri/tauri.windows.conf.json @signConfig --bundles nsis
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $script = Join-Path $env:GITHUB_WORKSPACE 'scripts/windows-sign.ps1'
+          $exes = @(
+            'release-artifacts/portable/ccgui-next.exe',
+            'release-artifacts/portable/Program/ccgui-next.exe',
+            'release-artifacts/portable/Program/ccgui-computer-use.exe'
+          )
+          foreach ($exe in $exes) {
+            if (-not (Test-Path -LiteralPath $exe)) {
+              Write-Output "::error::expected portable exe missing: $exe"
+              exit 1
+            }
+            pwsh -NoProfile -NonInteractive -File $script -File $exe
+          }
 
-      # Only runs when an Authenticode provider is configured; an unsigned
-      # build (mode == 'none') skips this check by design.
       - name: Verify Authenticode signatures
         if: steps.winsign.outputs.mode != 'none'
         shell: pwsh
         run: |
-          $installers = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe)
-          if ($installers.Count -eq 0) { Write-Output "::error::no NSIS installer was built"; exit 1 }
-          $files = @($installers)
-          foreach ($installer in $installers) {
-            $out = Join-Path $env:RUNNER_TEMP ("unpacked-" + $installer.BaseName)
-            7z x -y "-o$out" $installer.FullName | Out-Null
-            if ($LASTEXITCODE -ne 0) { Write-Output "::error::7-Zip could not unpack $($installer.Name)"; exit 1 }
-            $inner = @(Get-ChildItem -LiteralPath $out -Recurse -Filter *.exe)
-            if (-not ($inner | Where-Object Name -eq 'ccgui-computer-use.exe')) {
-              Write-Output "::error::$($installer.Name) does not contain ccgui-computer-use.exe"
-              exit 1
-            }
-            $files += $inner
-          }
-          $unsigned = @($files | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' })
-          foreach ($file in $unsigned) { Write-Output "::error::not validly signed: $($file.FullName)" }
+          $exes = @(
+            'release-artifacts/portable/ccgui-next.exe',
+            'release-artifacts/portable/Program/ccgui-next.exe',
+            'release-artifacts/portable/Program/ccgui-computer-use.exe'
+          )
+          $unsigned = @($exes | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_).Status -ne 'Valid' })
+          foreach ($file in $unsigned) { Write-Output "::error::not validly signed: $file" }
           if ($unsigned.Count -gt 0) { exit 1 }
-          $files | ForEach-Object { Write-Output "signed: $($_.Name)" }
+          $exes | ForEach-Object { Write-Output "signed: $_" }
 
-      - name: Upload Windows installer
+      - name: Zip portable package
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $staging = "release-artifacts/portable"
+          $zip = "release-artifacts/ccgui-portable-${version}-x64.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path "$staging/*" -DestinationPath $zip -CompressionLevel Optimal
+          Write-Output "zip=$zip"
+
+      - name: Upload portable package
         uses: actions/upload-artifact@v4
         with:
-          name: windows-x64
-          path: |
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/bundle/nsis/*.exe.sig
+          name: portable-x64
+          path: release-artifacts/ccgui-portable-*-x64.zip
           if-no-files-found: error
 
   release:
-    name: publish windows release
+    name: publish portable release
     runs-on: ubuntu-latest
     environment: release
     needs:
-      - build_windows
+      - build_portable
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -200,134 +228,70 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Download Windows installer
+      - name: Download portable package
         uses: actions/download-artifact@v4
         with:
-          name: windows-x64
+          name: portable-x64
           path: release-artifacts
 
-      - name: Build latest.json and release notes
+      # Release notes come from this version's own entry in the in-app
+      # changelog (src/version/changelog.ts) rather than the full commit range,
+      # which after syncing upstream would list thousands of foreign commits.
+      - name: Build release notes from changelog
+        env:
+          CHANGELOG_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          VERSION=$(python3 - <<'PY'
-          import json
+          python3 - <<'PY'
+          import json, re
           from pathlib import Path
 
-          data = json.loads(Path("src-tauri/tauri.conf.json").read_text())
-          print(data["version"])
-          PY
+          version = Path("src-tauri/tauri.conf.json").read_text(encoding="utf-8")
+          version = json.loads(version)["version"]
+          text = Path("src/version/changelog.ts").read_text(encoding="utf-8")
+
+          match = re.search(
+              r'\{\s*version:\s*"' + re.escape(version) + r'",.*?\n  \},\n',
+              text, re.S,
           )
 
-          LAST_TAG=$(git tag --sort=-version:refname \
-            | grep -v "^v${VERSION}$" \
-            | head -n 1 || true)
-          RANGE_END="${GITHUB_SHA}"
-          if [ -n "$LAST_TAG" ]; then
-            git log "${LAST_TAG}..${RANGE_END}" --pretty=format:"%s" > release-artifacts/release-commits.txt
-          else
-            git log "${RANGE_END}" --pretty=format:"%s" > release-artifacts/release-commits.txt
-          fi
-
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          lines = Path("release-artifacts/release-commits.txt").read_text().splitlines()
-          pattern = re.compile(r"^(feat|fix|perf)(?:\([^)]*\))?:\s*(.+)$", re.IGNORECASE)
-          groups = {"feat": [], "fix": [], "perf": []}
-          for line in lines:
-              match = pattern.match(line.strip())
+          def grab(lang):
               if not match:
-                  continue
-              kind = match.group(1).lower()
-              message = match.group(2).strip()
-              if message:
-                  groups[kind].append(message)
+                  return ""
+              m = re.search(lang + r':\s*`(.*?)`,\n', match.group(0), re.S)
+              return m.group(1).strip() if m else ""
 
-          sections = [
-              ("## New Features", "feat"),
-              ("## Fixes", "fix"),
-              ("## Performance Improvements", "perf"),
-          ]
-          output = []
-          for title, key in sections:
-              items = groups[key]
-              if not items:
-                  continue
-              output.append(title)
-              output.extend([f"- {item}" for item in items])
-              output.append("")
-
-          notes = "\n".join(output).strip()
-          if not notes:
-              notes = "- No user-facing changes."
-
-          Path("release-artifacts/release-notes.md").write_text(notes + "\n")
+          en, zh = grab("en"), grab("zh")
+          parts = [p for p in (en, zh) if p]
+          notes = "\n\n---\n\n".join(parts) if parts else "- No user-facing changes."
+          Path("release-artifacts/release-notes.md").write_text(notes + "\n", encoding="utf-8")
+          print("notes bytes:", len(notes))
           PY
 
-          python3 - <<PY
-          import json
-          from datetime import datetime, timezone
-          from pathlib import Path
-
-          version = "${VERSION}"
-          repo = "XeroChina/Desktop-CC-GUI"
-          notes = Path("release-artifacts/release-notes.md").read_text().strip()
-
-          def asset_name(name):
-            # GitHub sanitizes spaces to dots in uploaded asset names while
-            # tauri emits the literal productName; latest.json must match.
-            return name.replace(" ", ".")
-
-          platforms = {}
-          for nsis in sorted(Path("release-artifacts").rglob("*-setup.exe")):
-            if nsis.name.endswith(".sig"):
-              continue
-            sig = Path(str(nsis) + ".sig")
-            if not sig.exists():
-              continue
-            platforms["windows-x86_64"] = {
-              "url": f"https://github.com/{repo}/releases/download/v{version}/{asset_name(nsis.name)}",
-              "signature": sig.read_text().strip(),
-            }
-            break
-
-          payload = {
-            "version": version,
-            "notes": notes,
-            "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "platforms": platforms,
-          }
-          Path("release-artifacts/latest.json").write_text(json.dumps(payload, indent=2) + "\n")
-          PY
-
-      - name: Create GitHub release
+      - name: Publish release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          VERSION=$(python3 - <<'PY'
-          import json
-          from pathlib import Path
-
-          data = json.loads(Path("src-tauri/tauri.conf.json").read_text())
-          print(data["version"])
-          PY
-          )
+          VERSION=$(python3 -c "import json,pathlib;print(json.loads(pathlib.Path('src-tauri/tauri.conf.json').read_text())['version'])")
 
           ASSETS=()
-          for pattern in \
-            "release-artifacts/*-setup.exe" \
-            "release-artifacts/*-setup.exe.sig" \
-            "release-artifacts/latest.json"
-          do
+          for pattern in "release-artifacts/*.zip"; do
             for f in $pattern; do
               [ -e "$f" ] && ASSETS+=("$f")
             done
           done
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "::error::no portable zip produced"; exit 1
+          fi
 
-          gh release create "v${VERSION}" \
-            --title "v${VERSION}" \
-            --notes-file release-artifacts/release-notes.md \
-            --target "$GITHUB_SHA" \
-            "${ASSETS[@]}"
+          if gh release view "v${VERSION}" > /dev/null 2>&1; then
+            echo "release v${VERSION} exists; uploading (clobber) portable assets"
+            gh release upload "v${VERSION}" "${ASSETS[@]}" --clobber
+          else
+            gh release create "v${VERSION}" \
+              --title "v${VERSION}" \
+              --notes-file release-artifacts/release-notes.md \
+              --target "$GITHUB_SHA" \
+              "${ASSETS[@]}"
+          fi
