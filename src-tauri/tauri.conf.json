@@ -65,9 +65,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENCOUY2RkIzOUFFNTBBQjgKUldTNEN1V2FzMitmeXpxVWkxMXUrM05UVHRJQTNaTHNZcVo4SktSQUJNSVM2VDEzSzVtaUhHWGcK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJEOTFDMkM5MTlENTczMEMKUldRTWM5VVp5Y0tSdlJYeEk3MDdyRzhJWU9ESEZwYWdnb2ZOWUZyVnFTY1NleXdDeGF5NGEveHYK",
       "endpoints": [
-        "https://github.com/zhukunpenglinyutong/desktop-cc-gui/releases/latest/download/latest.json"
+        "https://github.com/XeroChina/Desktop-CC-GUI/releases/latest/download/latest.json"
       ]
     }
   }
