@@ -29,6 +29,16 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.2.11",
+    date: "2026-12-06",
+    content: {
+      zh: `🐛 修复
+- **移除顶栏多余的预设打开按钮**：VS Code / Cursor / Finder / IntelliJ 不再固定在顶部（本地已固定的也会被一并清理），点击再不会因为本机未安装而报错。`,
+      en: `🐛 Fixes
+- **Removed the redundant preset open buttons from the header**: VS Code / Cursor / Finder / IntelliJ are no longer pinned there (existing local pins are cleaned up too), so clicking one no longer errors out when it is not installed on this machine.`,
+    },
+  },
+  {
     version: "1.2.10",
     date: "2026-12-06",
     content: {
