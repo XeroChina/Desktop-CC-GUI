@@ -31,8 +31,9 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if ! [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::版本号格式应为 X.Y.Z，收到: '$INPUT_VERSION'"
+          # 允许 X.Y.Z 或带 fork 后缀（如 1.2.9-xero.1）
+          if ! [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::版本号格式应为 X.Y.Z 或 X.Y.Z-suffix，收到: '$INPUT_VERSION'"
             exit 1
           fi
           CONFIG_VERSION=$(python3 -c "import json,pathlib;print(json.loads(pathlib.Path('src-tauri/tauri.conf.json').read_text())['version'])")

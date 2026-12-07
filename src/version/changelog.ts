@@ -29,6 +29,18 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.2.9-xero.1",
+    date: "2026-12-07",
+    content: {
+      zh: `✨ 版本说明
+- **Xero 定制版首发（基于官方 v1.2.9）**：在官方最新代码基础上纳入本分支的定制改动——自动授权工具权限开关、便携化完善（便携模式 WebView2 数据写入 Data/webview）、打开方式菜单精简并移除顶栏预设打开按钮，以及仅面向 Windows x64 的便携版发布。
+- 版本号 1.2.9-xero.1 表示：以上游 1.2.9 为基线的第 1 个 Xero 修订版。`,
+      en: `✨ About this release
+- **First Xero custom build (based on upstream v1.2.9)**: takes the latest upstream code and adds this fork's customizations — the auto-grant tool-permissions switch, more complete portability (portable-mode WebView2 data now lives in Data/webview), a leaner "open with" menu with the preset header buttons removed, and a Windows-x64-only portable release.
+- The version 1.2.9-xero.1 means: the first Xero revision on top of upstream 1.2.9.`,
+    },
+  },
+  {
     version: "1.2.11",
     date: "2026-12-06",
     content: {
