@@ -9,6 +9,8 @@ import {
 import { patchSession } from "./stream";
 import { notifyCliConfigChanged } from "@/features/settings/providers";
 import { persistSettings } from "./settings-persist";
+import i18n from "@/lib/i18n";
+import { MODEL_FIXED_ON_RESUME, buildModelHandoff } from "../model-handoff";
 import type { ChatStore } from "./types";
 import type { StoreGet, StoreSet } from "./context";
 
@@ -73,6 +75,45 @@ export function createPreferenceActions(
     },
     setModel: async (engine, model) => {
       const active = get().active;
+      // 续接时模型固定的引擎（Antigravity）：在已有会话里切模型必须新开会话，
+      // 否则 CLI 仍以会话原模型运行、切换无效。这里把当前标签页转为新会话，
+      // 并把旧会话最近若干条原文作为新会话首条自动发出，尽量保留上下文。
+      if (
+        active &&
+        active.engine === engine &&
+        active.sessionId !== null &&
+        MODEL_FIXED_ON_RESUME.includes(engine)
+      ) {
+        const oldKey = sessionKey(engine, active.sessionId, active.workspacePath);
+        const handoff = buildModelHandoff(
+          get().bySession[oldKey]?.messages,
+          (key, options) => i18n.t(key, { count: options?.count }),
+        );
+        const state = get();
+        const openTabs = state.openTabs.map((tab) =>
+          tab.engine === engine &&
+          tab.workspacePath === active.workspacePath &&
+          tab.sessionId === active.sessionId
+            ? { ...tab, sessionId: null }
+            : tab,
+        );
+        const nextActive: ActiveSession =
+          openTabs.find(
+            (tab) =>
+              tab.engine === engine &&
+              tab.workspacePath === active.workspacePath &&
+              tab.sessionId === null,
+          ) ?? { engine, sessionId: null, workspacePath: active.workspacePath };
+        const streamingByKey = { ...state.streamingByKey };
+        delete streamingByKey[oldKey];
+        set({ openTabs, active: nextActive, streamingByKey });
+        stampActiveTab({ model: model || undefined });
+        if (handoff) {
+          const target = get().active;
+          if (target) void get().send(handoff, [], undefined, target);
+        }
+        return;
+      }
       // Model choice is a property of the CONVERSATION: picking one inside a
       // session must not rewrite the engine-wide default, or a second session
       // of the same CLI would silently switch models with it. Only a pending

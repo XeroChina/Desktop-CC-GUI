@@ -8,7 +8,7 @@ import {
   SESSION_SELECTION_CHANGED_TOPIC,
 } from "@/features/plugins/runtime/events";
 import { setPluginSessionEffort, useChatStore } from "./store";
-import { OPEN_TABS_KEY, persistTabs } from "./store/persistence";
+import { OPEN_TABS_KEY, persistTabs, sessionKey } from "./store/persistence";
 import { EMPTY_SESSION } from "./store/stream";
 import { handleEngineEvents, type EngineEventDeps } from "./store/engine-events";
 import { registerSessionHooks, registerTurnHooks } from "@/features/plugins/runtime/hooks";
@@ -2120,5 +2120,66 @@ describe("selectSession tab-switch stability", () => {
     await useChatStore.getState().selectSession("codex", "s-b", "/ws");
     expect(useChatStore.getState().openTabs).toBe(openTabsBefore);
     expect(useChatStore.getState().active).toBe(tabB);
+  });
+});
+
+describe("agy 会话内切换模型（续接时模型固定）", () => {
+  beforeEach(resetStore);
+
+  it("转为新会话、保留旧会话，并自动发送最近若干条上下文", async () => {
+    useChatStore.setState({ activeEngine: "agy" });
+    useChatStore.getState().startNewChat(WS, "agy");
+    const tab = { ...useChatStore.getState().active!, sessionId: "s-1" };
+    const key = sessionKey("agy", "s-1", WS);
+    useChatStore.setState({
+      openTabs: [tab],
+      active: tab,
+      bySession: {
+        [key]: {
+          ...EMPTY_SESSION,
+          messages: [
+            { seq: 1, role: "user", text: "旧问题", ts: null },
+            { seq: 2, role: "assistant", text: "旧回答", ts: null },
+          ],
+        },
+      },
+    });
+
+    const sendSpy = vi
+      .spyOn(useChatStore.getState(), "send")
+      .mockResolvedValue(undefined);
+
+    await useChatStore.getState().setModel("agy", "gemini-4-neon-high");
+
+    const state = useChatStore.getState();
+    // 当前标签页转为新会话（不带旧 session_id，agy 才会用新模型）
+    expect(state.active?.sessionId).toBeNull();
+    expect(state.active?.model).toBe("gemini-4-neon-high");
+    // 旧会话仍完整保留
+    expect(state.bySession[key]?.messages).toHaveLength(2);
+    // 自动发送迁移首条：带旧会话原文，且目标是新会话
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    const [prompt, , , target] = sendSpy.mock.calls[0];
+    expect(prompt).toContain("旧问题");
+    expect(prompt).toContain("旧回答");
+    expect(target?.sessionId).toBeNull();
+    sendSpy.mockRestore();
+  });
+
+  it("没有可迁移文本时只转新会话、不自动发送", async () => {
+    useChatStore.setState({ activeEngine: "agy" });
+    useChatStore.getState().startNewChat(WS, "agy");
+    const tab = { ...useChatStore.getState().active!, sessionId: "s-1" };
+    useChatStore.setState({ openTabs: [tab], active: tab, bySession: {} });
+
+    const sendSpy = vi
+      .spyOn(useChatStore.getState(), "send")
+      .mockResolvedValue(undefined);
+
+    await useChatStore.getState().setModel("agy", "gemini-4-neon-medium");
+
+    expect(useChatStore.getState().active?.sessionId).toBeNull();
+    expect(sendSpy).not.toHaveBeenCalled();
+    sendSpy.mockRestore();
   });
 });
