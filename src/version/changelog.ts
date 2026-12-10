@@ -29,6 +29,16 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.2.9-xero.2",
+    date: "2026-12-10",
+    content: {
+      zh: `🐛 修复
+- **Antigravity 会话内切换模型现在真正生效**：在这类引擎的已有会话里切换模型时，会转为新会话并自动把最近 20 条讨论原文作为首条消息带过去（旧会话仍保留在侧栏），不再出现「切了但没反应」。`,
+      en: `🐛 Fixes
+- **Switching models inside an Antigravity session now actually takes effect**: switching the model in an existing session starts a new session and automatically carries the last 20 messages over as the first message (the old session stays in the sidebar), instead of silently doing nothing.`,
+    },
+  },
+  {
     version: "1.2.9-xero.1",
     date: "2026-12-07",
     content: {
