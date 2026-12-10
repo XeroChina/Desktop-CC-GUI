@@ -359,6 +359,13 @@ export function createMessagingActions(
         workspace,
         occurredAt: new Date().toISOString(),
       };
+      // 跨引擎续聊：把源会话最近若干条原文作为首条消息前缀，
+      // 让新引擎先了解前情（不同 CLI 无法直接续接）。
+      if (pendingSwitch.handoff && prompt.trim()) {
+        prompt = `${pendingSwitch.handoff}
+
+${prompt}`;
+      }
       await runBeforeSwitch(switchEvent);
       if (pendingSend.cancelled) return;
     }

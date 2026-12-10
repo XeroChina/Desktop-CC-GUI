@@ -2183,3 +2183,49 @@ describe("agy 会话内切换模型（续接时模型固定）", () => {
     sendSpy.mockRestore();
   });
 });
+
+describe("跨引擎续聊的上下文迁移", () => {
+  beforeEach(resetStore);
+
+  it("切引擎时把源会话最近若干条原文挂到 pendingRuntimeSwitch", () => {
+    const key = sessionKey("claude", "old-session", WS);
+    useChatStore.setState({
+      active: { engine: "claude", sessionId: "old-session", workspacePath: WS },
+      activeEngine: "codex",
+      bySession: {
+        [key]: {
+          ...EMPTY_SESSION,
+          messages: [
+            { seq: 1, role: "user", text: "旧问题", ts: null },
+            { seq: 2, role: "assistant", text: "旧回答", ts: null },
+          ],
+        },
+      },
+    });
+    useChatStore.getState().startNewChat(WS); // picker 已选 codex → 构造 switch
+    const sw = useChatStore.getState().pendingRuntimeSwitch;
+    expect(sw?.targetEngine).toBe("codex");
+    expect(sw?.handoff).toContain("旧问题");
+    expect(sw?.handoff).toContain("旧回答");
+  });
+
+  it("首次发送时把 handoff 作为消息前缀注入", async () => {
+    const key = sessionKey("claude", "old-session", WS);
+    useChatStore.setState({
+      active: { engine: "claude", sessionId: "old-session", workspacePath: WS },
+      activeEngine: "codex",
+      bySession: {
+        [key]: {
+          ...EMPTY_SESSION,
+          messages: [{ seq: 1, role: "user", text: "旧问题", ts: null }],
+        },
+      },
+    });
+    useChatStore.getState().startNewChat(WS);
+    await useChatStore.getState().send("继续", []);
+    const sent = vi.mocked(ipc.sendMessage).mock.calls.at(-1)?.[0] as { prompt?: string };
+    expect(sent?.prompt).toContain("旧问题");
+    expect(sent?.prompt).toContain("继续");
+  });
+});
+

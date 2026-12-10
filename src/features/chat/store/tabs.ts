@@ -17,6 +17,8 @@ import {
   resolveSessionProvider,
 } from "./stream";
 import { effectivePermission } from "./permissions";
+import i18n from "@/lib/i18n";
+import { buildModelHandoff } from "../model-handoff";
 import { getSelectedBot } from "@/features/bots/selected-bot";
 import { botById } from "@/features/bots/bot-store";
 import { engineSupportsMemory } from "@/features/bots/memory";
@@ -322,25 +324,39 @@ export function createTabActions(
         const openTabs = existing ? s.openTabs : [...s.openTabs, tab];
         const newKey = sessionKey(tab.engine, tab.sessionId, tab.workspacePath);
         const source = s.active;
-        const pendingRuntimeSwitch =
+        // 跨引擎续聊：不同 CLI 无法直接续接，把源会话最近若干条原文带到
+        // 目标引擎的首条消息，让新引擎先了解前情。
+        const switchSource =
           !usesWorkspaceEngine &&
           source &&
           source.sessionId !== null &&
           source.workspacePath === workspacePath &&
           source.engine !== tab.engine
-            ? {
-                sourceEngine: source.engine,
-                targetEngine: tab.engine,
-                sourceSessionId: source.sessionId,
-                targetSessionId: null,
-                workspacePath,
-              }
-            : usesWorkspaceEngine &&
-                s.pendingRuntimeSwitch?.targetEngine === engine &&
-                s.pendingRuntimeSwitch.targetSessionId === null &&
-                s.pendingRuntimeSwitch.workspacePath === workspacePath
-              ? null
-              : s.pendingRuntimeSwitch;
+            ? source
+            : null;
+        const handoff = switchSource
+          ? buildModelHandoff(
+              s.bySession[
+                sessionKey(switchSource.engine, switchSource.sessionId, workspacePath)
+              ]?.messages,
+              (key, options) => i18n.t(key, { count: options?.count }),
+            )
+          : "";
+        const pendingRuntimeSwitch = switchSource
+          ? {
+              sourceEngine: source!.engine,
+              targetEngine: tab.engine,
+              sourceSessionId: source!.sessionId,
+              targetSessionId: null,
+              workspacePath,
+              ...(handoff ? { handoff } : {}),
+            }
+          : usesWorkspaceEngine &&
+              s.pendingRuntimeSwitch?.targetEngine === engine &&
+              s.pendingRuntimeSwitch.targetSessionId === null &&
+              s.pendingRuntimeSwitch.workspacePath === workspacePath
+            ? null
+            : s.pendingRuntimeSwitch;
         persistTabs(openTabs, tab);
         // 没有标签页时贴的图（composerAttachments[""]）同样交给这个会话。
         // 图片能合并去重、不会丢，所以总是搬（不像草稿要让位给已有文字）。

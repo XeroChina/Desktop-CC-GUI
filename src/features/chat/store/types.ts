@@ -135,6 +135,8 @@ export interface ChatStore {
     sourceSessionId: string | null;
     targetSessionId: string | null;
     workspacePath: string;
+    /** 源会话最近若干条原文，注入到目标引擎首条消息前缀（跨引擎续聊时保留上下文）。 */
+    handoff?: string;
   } | null;
 
   init: () => Promise<void>;
