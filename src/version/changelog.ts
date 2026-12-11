@@ -29,6 +29,16 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.2.9-xero.5",
+    date: "2026-12-11",
+    content: {
+      zh: `✨ 新功能
+- **交接卡自动汇总会话关键信息**：切换模型/引擎时，零额外模型调用地提取最近 20 条原文、改动过的文件、工具失败与未完成任务，一并带入新会话；新助手按需查看工作区与 git status 确认当前代码状态。`,
+      en: `✨ New
+- **Handoff cards now summarize the session automatically**: switching models/engines carries over the last 20 messages plus files touched, tool failures and unfinished tasks, with no extra model call; the new assistant can check the workspace and git status for current code state as needed.`,
+    },
+  },
+  {
     version: "1.2.9-xero.4",
     date: "2026-12-11",
     content: {
