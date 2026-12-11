@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { Message } from "@/lib/ipc";
 import { buildModelHandoff, HANDOFF_MESSAGE_LIMIT } from "./model-handoff";
 
-const t = (key: string, options?: { count?: number }) =>
-  key === "chat.modelHandoffPrefix"
-    ? `最近 ${options?.count} 条原文，请继续：`
-    : key === "chat.modelHandoffUser"
-      ? "用户"
-      : "助手";
+const t = (key: string, options?: { count?: number }) => {
+  if (key === "chat.modelHandoffPrefix")
+    return `最近 ${options?.count} 条原文，请继续：`;
+  if (key === "chat.modelHandoffUser") return "用户";
+  if (key === "chat.modelHandoffAssistant") return "助手";
+  return key;
+};
 
-const msg = (seq: number, role: "user" | "assistant", text: string): Message => ({
+const msg = (seq: number, role: string, text: string): Message => ({
   seq,
   role,
   text,
@@ -37,7 +38,48 @@ describe("buildModelHandoff", () => {
     expect(handoff).not.toContain("第 1 条");
   });
 
-  it("无可迁移文本时返回空串", () => {
+  it("零模型调用地提取文件、工具错误与未完成任务", () => {
+    const messages: Message[] = [
+      msg(1, "user", "旧问题"),
+      {
+        seq: 2,
+        role: "tool",
+        text: "",
+        path: "src/a.ts",
+        result: "Error: command failed with exit code 1",
+        ts: null,
+      },
+      {
+        seq: 3,
+        role: "tool",
+        text: "",
+        path: "docs/b.md",
+        result: "ok",
+        ts: null,
+      },
+      {
+        seq: 4,
+        role: "assistant",
+        text: "已修改",
+        todos: {
+          replace: true,
+          items: [{ content: "补测试", status: "pending" }],
+        },
+        ts: null,
+      },
+    ];
+    const handoff = buildModelHandoff(messages, t);
+    expect(handoff).toContain("chat.handoffFiles");
+    expect(handoff).toContain("src/a.ts");
+    expect(handoff).toContain("docs/b.md");
+    expect(handoff).toContain("chat.handoffErrors");
+    expect(handoff).toContain("Error: command failed with exit code 1");
+    expect(handoff).toContain("chat.handoffTodos");
+    expect(handoff).toContain("补测试");
+    expect(handoff).toContain("chat.handoffStateHint");
+  });
+
+  it("无可迁移内容时返回空串", () => {
     expect(buildModelHandoff([], t)).toBe("");
     expect(buildModelHandoff(undefined, t)).toBe("");
   });
