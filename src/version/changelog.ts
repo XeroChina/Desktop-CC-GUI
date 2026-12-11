@@ -29,6 +29,16 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.2.9-xero.4",
+    date: "2026-12-11",
+    content: {
+      zh: `🐛 修复
+- **底部选择器切引擎现在真正生效**：在已有会话里从输入区选择另一个 CLI 时，之前只换了显示、发送仍走旧引擎；现在会真正切换到新引擎并新建会话，同时把源会话最近 20 条原文带到下一条消息。`,
+      en: `🐛 Fixes
+- **Switching engines from the picker now really takes effect**: selecting another CLI in an existing session used to change only the chip while sends still went to the old engine; it now switches to the new engine in a new session, carrying the last 20 messages of the source session over to the next message.`,
+    },
+  },
+  {
     version: "1.2.9-xero.3",
     date: "2026-12-11",
     content: {
