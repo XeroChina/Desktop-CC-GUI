@@ -29,6 +29,16 @@ export function changelogEntryFor(version: string): ChangelogEntry | undefined {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
+    version: "1.2.9-xero.3",
+    date: "2026-12-11",
+    content: {
+      zh: `✨ 新功能
+- **跨引擎切换迁移上下文**：从已有会话切换到另一个引擎时，源会话最近 20 条讨论原文会作为你在新引擎里下一条消息的前缀带入（不同 CLI 无法直接续接），让新助手先了解前情；没有可迁移内容时不注入。`,
+      en: `✨ New
+- **Context handoff when switching engines**: switching from an existing session to another engine now carries the last 20 messages of the source session over as a prefix of your next message in the new engine (different CLIs cannot resume each other directly), so the new assistant has the back-story; nothing is injected when there is nothing to carry over.`,
+    },
+  },
+  {
     version: "1.2.9-xero.2",
     date: "2026-12-10",
     content: {
