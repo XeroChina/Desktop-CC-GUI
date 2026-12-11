@@ -441,13 +441,62 @@ export function createTabActions(
         sessionKey(current.engine, current.sessionId, current.workspacePath), current.workspacePath,
       )) return;
       writeStored(ENGINE_PREF_KEY, engine);
-      // Plugins follow the active engine through `session://activated`; the
-      // picker is one of the ways it changes. Only the retarget below actually
-      // changes what the active tab runs (a tab with a real session keeps its
-      // own engine, and a first turn still in flight is left alone), so that
-      // is exactly what gets announced.
       const before = get();
       const beforeActive = before.active;
+      // 已有真实会话时，从选择器换引擎必须新开会话才能生效：否则只是
+      // chip 显示新 CLI，发送仍走旧引擎（「切了但没切」）。与跨引擎续聊
+      // 一致，把旧会话最近若干条原文挂到 pendingRuntimeSwitch。
+      if (
+        beforeActive &&
+        beforeActive.sessionId !== null &&
+        beforeActive.engine !== engine
+      ) {
+        const oldKey = sessionKey(
+          beforeActive.engine,
+          beforeActive.sessionId,
+          beforeActive.workspacePath,
+        );
+        const handoff = buildModelHandoff(
+          before.bySession[oldKey]?.messages,
+          (key, options) => i18n.t(key, { count: options?.count }),
+        );
+        set((s) => {
+          // 直接 retarget 到新引擎：否则 chip 显示新 CLI 而发送仍走旧引擎。
+          const nextTab: ActiveSession = {
+            engine,
+            sessionId: null,
+            workspacePath: beforeActive.workspacePath,
+          };
+          const openTabs = s.openTabs.map((tab) =>
+            sameTab(
+              tab,
+              beforeActive.engine,
+              beforeActive.sessionId,
+              beforeActive.workspacePath,
+            )
+              ? nextTab
+              : tab,
+          );
+          return {
+            openTabs,
+            active: nextTab,
+            activeEngine: engine,
+            pendingRuntimeSwitch: {
+              sourceEngine: beforeActive.engine,
+              targetEngine: engine,
+              sourceSessionId: beforeActive.sessionId,
+              targetSessionId: null,
+              workspacePath: beforeActive.workspacePath,
+              ...(handoff ? { handoff } : {}),
+            },
+          };
+        });
+        return;
+      }
+      // Plugins follow the active engine through `session://activated`; the
+      // picker is one of the ways it changes. Only the retarget below actually
+      // changes what the active tab runs (a pending tab with no session yet),
+      // so that is exactly what gets announced.
       const retargets =
         !!beforeActive &&
         beforeActive.sessionId === null &&

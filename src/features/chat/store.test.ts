@@ -2229,3 +2229,41 @@ describe("跨引擎续聊的上下文迁移", () => {
   });
 });
 
+
+describe("已有会话从选择器换引擎", () => {
+  beforeEach(resetStore);
+
+  it("转新会话、带迁移前缀，并真正用目标引擎发送", async () => {
+    const key = sessionKey("claude", "s-1", WS);
+    useChatStore.setState({
+      active: { engine: "claude", sessionId: "s-1", workspacePath: WS },
+      activeEngine: "claude",
+      openTabs: [{ engine: "claude", sessionId: "s-1", workspacePath: WS }],
+      bySession: {
+        [key]: {
+          ...EMPTY_SESSION,
+          messages: [{ seq: 1, role: "user", text: "旧问题", ts: null }],
+        },
+      },
+    });
+    useChatStore.getState().setActiveEngine("codebuddy");
+    const switched = useChatStore.getState();
+    expect(switched.active?.sessionId).toBeNull();
+    expect(switched.pendingRuntimeSwitch).toMatchObject({
+      sourceEngine: "claude",
+      targetEngine: "codebuddy",
+      sourceSessionId: "s-1",
+    });
+    expect(switched.pendingRuntimeSwitch?.handoff).toContain("旧问题");
+
+    await switched.send("继续", []);
+    const sent = vi.mocked(ipc.sendMessage).mock.calls.at(-1)?.[0] as {
+      engine?: string;
+      prompt?: string;
+    };
+    expect(sent?.engine).toBe("codebuddy");
+    expect(sent?.prompt).toContain("旧问题");
+    expect(sent?.prompt).toContain("继续");
+  });
+});
+
